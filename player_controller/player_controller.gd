@@ -25,6 +25,14 @@ extends CharacterBody3D
 @export var sprint_speed: float = 10.0
 ## How fast do we freefly?
 @export var freefly_speed: float = 25.0
+## Ground acceleration.
+@export var acceleration: float = 35.0
+## Ground deceleration.
+@export var deceleration: float = 50.0
+## Air acceleration and directional control.
+@export var air_acceleration: float = 8.0
+## How quickly we change direction.
+@export var direction_change_speed: float = 100.0
 
 @export_group("Input Actions")
 @export var input_left: String = "move_left"
@@ -118,27 +126,43 @@ func _physics_process(delta: float) -> void:
 
 	# Modify speed based on sprinting
 	if can_sprint and Input.is_action_pressed(input_sprint):
-			move_speed = sprint_speed
+		move_speed = sprint_speed
 	else:
 		move_speed = base_speed
 
-	# Apply desired movement to velocity
-	if can_move:
-		var input_dir := Input.get_vector(input_left, input_right, input_forward, input_back)
+	# Apply progressive movement
+	var input_dir := Input.get_vector(input_left, input_right, input_forward, input_back)
+	var horizontal_velocity := Vector3(velocity.x, 0, velocity.z)
+
+	if can_move and input_dir != Vector2.ZERO:
 		var move_dir := (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
-		if move_dir:
-			velocity.x = move_dir.x * move_speed
-			velocity.z = move_dir.z * move_speed
-		else:
-			velocity.x = move_toward(velocity.x, 0, move_speed)
-			velocity.z = move_toward(velocity.z, 0, move_speed)
+		var target_velocity := move_dir * move_speed
+
+		var current_acceleration := acceleration if is_on_floor() else air_acceleration
+
+		# Detect direction changes
+		var is_changing_direction := horizontal_velocity.length() > 0.1 and horizontal_velocity.normalized().dot(move_dir) < 0.0
+
+		if is_changing_direction and is_on_floor():
+			current_acceleration = direction_change_speed
+
+		horizontal_velocity = horizontal_velocity.move_toward(
+			target_velocity,
+			current_acceleration * delta
+		)
 	else:
-		velocity.x = 0
-		velocity.y = 0
-	
+		var current_deceleration := deceleration if is_on_floor() else air_acceleration
+
+		horizontal_velocity = horizontal_velocity.move_toward(
+			Vector3.ZERO,
+			current_deceleration * delta
+		)
+
+	velocity.x = horizontal_velocity.x
+	velocity.z = horizontal_velocity.z
+
 	# Use velocity to actually move
 	move_and_slide()
-
 
 ## Rotate us to look around.
 ## Base of controller rotates around y (left/right). Head rotates around x (up/down).
